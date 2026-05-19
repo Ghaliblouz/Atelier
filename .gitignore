@@ -1,0 +1,104 @@
+# ── Secrets ───────────────────────────────────────────────────────────────────
+.env
+*.pem
+*.key
+
+# ── Virtual environment ───────────────────────────────────────────────────────
+venv/
+.venv/
+env/
+ENV/
+
+# ── Model artifacts (large / auto-generated — run notebooks to rebuild) ───────
+models/*.ann
+models/*.pkl
+models/*.pt
+models/*.parquet
+models/*.png
+models/image_cache.json
+models/faiss_index/
+faiss_index/
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+parts/
+var/
+sdist/
+develop-eggs/
+.installed.cfg
+lib/
+lib64/
+wheels/
+
+# ── Jupyter ───────────────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+profile_default/
+ipython_config.py
+
+# ── Testing / coverage ────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+nosetests.xml
+coverage.xml
+*.cover
+
+# ── Type checkers / linters ───────────────────────────────────────────────────
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.ruff_cache/
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── Logs & temp ───────────────────────────────────────────────────────────────
+*.log
+*.tmp
+*.bak
+nohup.out
+
+# ── Project docs / presentations (not part of the codebase) ──────────────────
+*.pdf
+*.pptx
+*.ppt
+*.docx
+
+# ── Reference / scratch notebooks (root-level, not part of the app) ──────────
+02_Codding_assignement_1.ipynb
+module4_als_sampled.ipynb
+module6_bpr - Copy.ipynb
+module_2_tfidf.ipynb
+module_3_nn_ii - Copy.ipynb
+module_7_ncf_i - Copy.ipynb
+styles.csv
+app.py
+backend.py
+environment.yml
+

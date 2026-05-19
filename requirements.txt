@@ -1,0 +1,53 @@
+# ── Core data science ──────────────────────────────────────────────
+pandas>=2.2
+numpy>=1.26
+matplotlib>=3.8
+seaborn>=0.13
+scipy>=1.12
+
+# ── NLP / ML ───────────────────────────────────────────────────────
+scikit-learn>=1.4
+nltk>=3.8
+
+# ── Approximate nearest neighbours ────────────────────────────────
+annoy>=1.17
+
+# ── Implicit feedback / collaborative filtering ────────────────────
+implicit>=0.7
+
+# ── Vector store ──────────────────────────────────────────────────
+faiss-cpu>=1.8
+
+# ── Embeddings ────────────────────────────────────────────────────
+sentence-transformers>=2.7
+
+# ── LangChain stack ───────────────────────────────────────────────
+langchain>=0.2
+langchain-community>=0.2
+langchain-huggingface>=0.0.3
+langchain-groq>=0.1
+
+# ── LLM provider ──────────────────────────────────────────────────
+groq>=0.9
+
+# ── Image search ──────────────────────────────────────────────────
+google-search-results>=2.4
+
+# ── App ───────────────────────────────────────────────────────────
+streamlit>=1.35
+
+# ── Config / secrets ──────────────────────────────────────────────
+python-dotenv>=1.0
+
+# ── Notebooks ─────────────────────────────────────────────────────
+jupyter>=1.0
+ipykernel>=6.29
+ipywidgets>=8.1
+
+# ── Code quality ──────────────────────────────────────────────────
+black>=24.0
+isort>=5.13
+pycodestyle>=2.11
+
+# ── Utils ─────────────────────────────────────────────────────────
+tqdm>=4.66
