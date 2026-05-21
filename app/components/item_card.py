@@ -82,7 +82,8 @@ def render_item_card(
 
     # ── Image via st.image() — the only reliable way to display external URLs ──
     if show_images:
-        url = get_image(name)
+        gender = row.get("gender", "")
+        url = get_image(name, product_type=product_type, color=color, gender=gender)
         if url:
             st.image(url, width="stretch")
         else:
@@ -144,13 +145,21 @@ def render_card_grid(
 
     # Prefetch images BEFORE rendering any card — show spinner only for uncached names
     if show_images:
-        names = [row.get("name", "") for _, row in rows if hasattr(row, "get")]
-        uncached = [n for n in names if n and not is_cached(n)]
+        items_meta = [
+            {
+                "name":         row.get("name", ""),
+                "product_type": row.get("product_type", ""),
+                "color":        row.get("color", ""),
+                "gender":       row.get("gender", ""),
+            }
+            for _, row in rows if hasattr(row, "get")
+        ]
+        uncached = [m for m in items_meta if m["name"] and not is_cached(m["name"])]
         if uncached:
             with st.spinner(f"Loading {len(uncached)} image{'s' if len(uncached)>1 else ''}…"):
-                prefetch_images(names)
-        elif names:
-            prefetch_images(names)  # instant (all cached)
+                prefetch_images(items_meta)
+        elif items_meta:
+            prefetch_images(items_meta)  # instant (all cached)
 
     columns = st.columns(cols)
     for i, (idx, row) in enumerate(rows):

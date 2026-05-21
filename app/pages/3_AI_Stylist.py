@@ -2,7 +2,7 @@
 Page 3 — AI Stylist (Chatbot)
 
 Port of the original app.py chatbot.
-Powered by Groq LLaMA 3.1 + FAISS semantic search.
+Your personal AI fashion advisor.
 
 Bonus feature (+4 pts on top of the RS core).
 """
@@ -86,7 +86,7 @@ st.markdown("""
   <div class="chat-banner-bg"></div>
   <div class="chat-banner-content">
     <h1 class="chat-title">🤖 AI Stylist</h1>
-    <p class="chat-sub">Groq · LLaMA 3.1 &nbsp;·&nbsp; +4 bonus feature</p>
+    <p class="chat-sub">Tell me your occasion, style & mood</p>
   </div>
 </div>
 """, unsafe_allow_html=True)
@@ -130,8 +130,6 @@ def _render_outfit(outfit: dict) -> None:
 if "chat_messages" not in st.session_state:
     st.session_state["chat_messages"] = []
 
-if "chat_state" not in st.session_state:
-    st.session_state["chat_state"] = {}
 
 # ------------------------------------------------------------------
 # Display chat history
@@ -174,7 +172,8 @@ if user_input:
     # Get response from pipeline
     try:
         pipeline = _get_pipeline()
-        result = pipeline.chat(user_input, st.session_state["chat_state"])
+        # Pass full conversation history so the LLM has context
+        result = pipeline.chat(st.session_state["chat_messages"])
 
         if result["type"] == "question":
             reply = result["content"]
@@ -185,6 +184,14 @@ if user_input:
                 st.write(reply)
 
         elif result["type"] == "outfit":
+            # Show any closing remark the LLM added before [READY]
+            if result.get("reply"):
+                st.session_state["chat_messages"].append(
+                    {"role": "assistant", "content": result["reply"]}
+                )
+                with st.chat_message("assistant"):
+                    st.write(result["reply"])
+
             outfit = result["content"]
             st.session_state["chat_messages"].append(
                 {"role": "assistant", "type": "outfit", "content": outfit}
@@ -192,14 +199,10 @@ if user_input:
             with st.chat_message("assistant"):
                 _render_outfit(outfit)
 
-            # Reset state for next round
-            st.session_state["chat_state"] = {}
-
     except Exception as exc:
         error_msg = (
             f"Sorry, I ran into an issue: {exc}\n\n"
-            "Make sure the GROQ_API_KEY is set in your `.env` file "
-            "and the FAISS index has been built."
+            "Please make sure the AI Stylist is properly configured."
         )
         st.session_state["chat_messages"].append(
             {"role": "assistant", "content": error_msg}
@@ -213,5 +216,4 @@ if user_input:
 st.markdown("---")
 if st.button("🔄 Start over"):
     st.session_state["chat_messages"] = []
-    st.session_state["chat_state"]    = {}
     st.rerun()

@@ -64,38 +64,72 @@ def fetch_image_url(product_name: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Chatbot helpers
+# Conversational chatbot
 # ---------------------------------------------------------------------------
 
-def ask_missing_info(missing: str, state: dict) -> str:
-    """
-    Return a friendly question to collect the missing user-profile field.
-    Uses a hardcoded template when possible; falls back to the LLM.
-    """
-    questions = {
-        "gender":   "Hi! Let's build your perfect outfit 👗 Are you shopping for men or women?",
-        "weather":  (
-            "Hey! First things first — what's the weather like where you are? ☀️ "
-            "Is it warm and sunny, or cold and chilly? 🧥"
-        ),
-        "occasion": (
-            "Love it! And what's the occasion? Are we talking something casual, "
-            "a fancy dinner, a party, hitting the gym, or something else? 🎉"
-        ),
-        "style": (
-            "Almost there! How would you describe your vibe? Classic and elegant, "
-            "laid-back casual, sporty, or maybe something more ethnic and bohemian? ✨"
-        ),
-    }
+_STYLIST_SYSTEM = """You are ATELIER, a sophisticated personal fashion stylist. \
+You have excellent taste and a warm, engaging personality.
 
-    if missing in questions:
-        return questions[missing]
+Your goal is to gather 4 pieces of information through natural conversation:
+1. Gender (men / women)
+2. Occasion (casual / formal / sports / party / ethnic / smart casual)
+3. Weather (warm or cold)
+4. Style vibe (e.g. classic, streetwear, minimalist, bohemian, sporty, elegant)
 
-    prompt = (
-        f"You are a fashion assistant. Ask ONE short friendly question to find out "
-        f"the user's {missing}.\nCurrent state: {state}"
-    )
-    return _get_llm().invoke(prompt).content
+Rules:
+- Be natural and conversational — never robotic or formulaic
+- Ask at most ONE question per message
+- Pick up on hints the user drops (e.g. "beach wedding" = warm + formal)
+- Once you have all 4, end your reply with this exact line (nothing after it):
+  [READY gender=<value> occasion=<value> weather=<value> style=<value>]
+
+Valid values:
+  gender:  Men | Women
+  occasion: Casual | Formal | Sports | Party | Ethnic | Smart Casual
+  weather:  warm | cold
+  style:    any short phrase describing the vibe
+"""
+
+
+def chat_with_history(messages: list[dict]) -> str:
+    """
+    Drive the stylist conversation using the full chat history.
+
+    `messages` is a list of {"role": "user"|"assistant", "content": str}.
+    Returns the LLM's reply (may contain [READY ...] at the end).
+    """
+    from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+
+    lc_messages = [SystemMessage(content=_STYLIST_SYSTEM)]
+    for m in messages:
+        if m["role"] == "user":
+            lc_messages.append(HumanMessage(content=m["content"]))
+        elif m["role"] == "assistant" and m.get("type") != "outfit":
+            lc_messages.append(AIMessage(content=m["content"]))
+
+    return _get_llm().invoke(lc_messages).content.strip()
+
+
+def parse_ready_signal(reply: str) -> dict | None:
+    """
+    Extract [READY gender=X occasion=X weather=X style=X] from an LLM reply.
+    Returns a state dict or None if the signal is not present.
+    Uses re.DOTALL so the match works whether [READY] is inline or on its own line.
+    """
+    import re
+    match = re.search(r"\[READY\s+(.+?)\]", reply, re.IGNORECASE | re.DOTALL)
+    if not match:
+        return None
+    state = {}
+    for pair in re.findall(r"(\w+)=([\w\s]+?)(?=\s+\w+=|\]|$)", match.group(1)):
+        state[pair[0].lower()] = pair[1].strip()
+    return state if len(state) >= 3 else None
+
+
+def strip_ready_signal(text: str) -> str:
+    """Remove the [READY ...] marker from any text before displaying it."""
+    import re
+    return re.sub(r"\[READY[^\]]*\]", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
 
 
 # ---------------------------------------------------------------------------

@@ -104,11 +104,14 @@ type_grad = _TYPE_GRAD.get(product_type, "linear-gradient(135deg,#555,#888)")
 img_col, info_col = st.columns([1, 2], gap="large")
 
 with img_col:
+    item_gender = item_row.get("gender", gender)
     if not is_cached(name):
         with st.spinner("Loading image…"):
-            img_url = get_image(name)
+            img_url = get_image(name, product_type=product_type,
+                                color=color, gender=item_gender)
     else:
-        img_url = get_image(name)
+        img_url = get_image(name, product_type=product_type,
+                            color=color, gender=item_gender)
     if img_url:
         st.markdown(
             '<div style="border-radius:16px;overflow:hidden;'
@@ -163,7 +166,7 @@ st.markdown("<hr>", unsafe_allow_html=True)
 st.markdown("""
 <div class="section-header">
   <h2 class="section-title">Similar Items</h2>
-  <span class="section-sub">Same style · same category · TF-IDF</span>
+  <span class="section-sub">Same style · same category</span>
 </div>
 <div class="accent-bar" style="background:linear-gradient(90deg,#e94560,#f39c12);"></div>
 """, unsafe_allow_html=True)
@@ -180,7 +183,7 @@ if item_idx is not None:
         else:
             st.info("No similar items found.")
     except FileNotFoundError as e:
-        st.warning(f"TF-IDF model not found.\n\n{e}")
+        st.warning(f"Recommendations unavailable.\n\n{e}")
     except Exception as e:
         st.warning(f"Could not load similar items: {e}")
 
@@ -189,7 +192,7 @@ st.markdown("<hr>", unsafe_allow_html=True)
 st.markdown("""
 <div class="section-header">
   <h2 class="section-title">Complete the Look</h2>
-  <span class="section-sub">Complementary pieces · cross-category TF-IDF</span>
+  <span class="section-sub">Complementary pieces to complete your outfit</span>
 </div>
 <div class="accent-bar" style="background:linear-gradient(90deg,#9b59b6,#3498db);"></div>
 """, unsafe_allow_html=True)
@@ -208,6 +211,6 @@ try:
     else:
         st.info("No complementary items found.")
 except FileNotFoundError as e:
-    st.warning(f"TF-IDF model not found.\n\n{e}")
+    st.warning(f"Recommendations unavailable.\n\n{e}")
 except Exception as e:
     st.warning(f"Could not load complete-the-look: {e}")

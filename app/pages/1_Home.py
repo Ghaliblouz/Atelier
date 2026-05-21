@@ -111,6 +111,7 @@ occasion    = profile["occasion"]
 season      = profile["season"]
 weather     = profile["weather"]
 show_images = profile["show_images"]
+user_num    = profile["user_num"]
 
 # Toast when user just enabled images
 if show_images and _prev_show is False:
@@ -134,14 +135,23 @@ pipeline = _get_pipeline()
 st.markdown("""
 <div class="section-header">
   <h2 class="section-title">For You</h2>
-  <span class="section-sub">Collaborative filtering · ALS</span>
+  <span class="section-sub">Personalised for you</span>
 </div>
 <div class="accent-bar"></div>
 """, unsafe_allow_html=True)
 
 try:
-    for_you = pipeline.get_for_you_feed(gender=gender, occasion=occasion,
-                                        season=season, n_per_category=8)
+    use_v2 = pipeline.als.v2_available
+    if use_v2:
+        user_id = pipeline.build_user_id(gender, occasion, weather, user_num)
+        for_you = pipeline.get_for_you_feed_v2(
+            user_id=user_id, n_per_category=8,
+            weather=weather, occasion=occasion,
+        )
+        st.caption(f"Personalised for user **#{user_num}** within {gender} · {occasion} · {'Cold' if weather == 'cold' else 'Warm'}")
+    else:
+        for_you = pipeline.get_for_you_feed(gender=gender, occasion=occasion,
+                                            season=season, n_per_category=8)
     if for_you:
         for cat, df_cat in for_you.items():
             st.markdown(f'<p class="cat-label">{cat}s</p>', unsafe_allow_html=True)
@@ -149,16 +159,16 @@ try:
                              cols=min(len(df_cat), 4), id_prefix=f"fy_{cat}",
                              show_images=show_images)
     else:
-        st.info("Run `data/02_als_simulated.ipynb` to generate ALS artifacts.")
+        st.info("Personalised recommendations are not available yet.")
 except FileNotFoundError as e:
-    st.warning(f"ALS model not found — run notebook 02 first.\n\n{e}")
+    st.warning(f"Personalised recommendations unavailable.\n\n{e}")
 
 # ── Trending ──────────────────────────────────────────────────────
 st.markdown("<hr>", unsafe_allow_html=True)
 st.markdown(f"""
 <div class="section-header">
   <h2 class="section-title">Trending · {occasion}</h2>
-  <span class="section-sub">Content-based · TF-IDF cosine</span>
+  <span class="section-sub">Popular in your style</span>
 </div>
 <div class="accent-bar" style="background:linear-gradient(90deg,#3498db,#1abc9c);"></div>
 """, unsafe_allow_html=True)
@@ -175,16 +185,16 @@ try:
                                  score_label="similarity", cols=1,
                                  id_prefix=f"tr_{cat}", show_images=show_images)
     else:
-        st.info("Run `data/01_content_based_tfidf.ipynb` to generate TF-IDF artifacts.")
+        st.info("Trending recommendations are not available yet.")
 except FileNotFoundError as e:
-    st.warning(f"TF-IDF model not found — run notebook 01 first.\n\n{e}")
+    st.warning(f"Trending recommendations unavailable.\n\n{e}")
 
 # ── You Might Also Like ───────────────────────────────────────────
 st.markdown("<hr>", unsafe_allow_html=True)
 st.markdown("""
 <div class="section-header">
   <h2 class="section-title">You Might Also Like</h2>
-  <span class="section-sub">Item-item · ALS latent factors</span>
+  <span class="section-sub">Based on your taste</span>
 </div>
 <div class="accent-bar" style="background:linear-gradient(90deg,#9b59b6,#e94560);"></div>
 """, unsafe_allow_html=True)

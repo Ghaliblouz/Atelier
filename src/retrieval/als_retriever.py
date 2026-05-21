@@ -31,6 +31,11 @@ class ALSRetriever:
         model_path: str = "models/als_model.pkl",
         encoders_path: str = "models/als_encoders.pkl",
         csv_path: str = "data/styles.csv",
+        # v2 paths (individual user models from notebook 05)
+        v2_model_path: str = "models/als_model_v2.pkl",
+        v2_encoders_path: str = "models/als_encoders_v2.pkl",
+        v2_interactions_path: str = "models/synthetic_interactions.parquet",
+        v2_items_path: str = "models/items_clean.parquet",
     ) -> None:
         for path in (model_path, encoders_path):
             if not Path(path).exists():
@@ -38,6 +43,13 @@ class ALSRetriever:
                     f"ALS artifact not found at {path}. "
                     "Run notebook 02 first."
                 )
+
+        # v2 paths stored for lazy loading
+        self._v2_model_path       = v2_model_path
+        self._v2_encoders_path    = v2_encoders_path
+        self._v2_interactions_path = v2_interactions_path
+        self._v2_items_path       = v2_items_path
+        self._v2_loaded           = False
 
         with open(model_path, "rb") as f:
             self._model = pickle.load(f)
@@ -158,6 +170,8 @@ class ALSRetriever:
         season: str,
         n: int = 10,
         product_type_filter: str | None = None,
+        weather_filter: str | None = None,
+        occasion_filter: str | None = None,
     ) -> pd.DataFrame:
         """
         Recommend top-n items for a virtual user profile.
@@ -169,6 +183,8 @@ class ALSRetriever:
             n: number of items to return
             product_type_filter: restrict to "Top", "Bottom", "Shoe",
                                  "Accessory", or "Outerwear"
+            weather_filter: "warm" or "cold" — hard filter; "any" items always pass
+            occasion_filter: e.g. "Casual" — soft filter with fallback
 
         Returns DataFrame with columns:
             name, product_type, color, style, gender, score
@@ -179,7 +195,7 @@ class ALSRetriever:
         item_ids_rec, scores = self._model.recommend(
             uid,
             self._user_item_bm25[uid],
-            N=200,
+            N=500,
             filter_already_liked_items=False,
         )
 
@@ -195,6 +211,7 @@ class ALSRetriever:
                     "color": row["color"],
                     "style": row["style"],
                     "gender": row["gender"],
+                    "weather": row.get("weather", "any"),
                     "score": float(score),
                 })
 
@@ -203,6 +220,16 @@ class ALSRetriever:
         if product_type_filter and not recs.empty:
             allowed = TYPE_MAP.get(product_type_filter, [])
             recs = recs[recs["article_type"].isin(allowed)]
+
+        # Weather hard filter — "any" items are season-neutral and always pass
+        if weather_filter and not recs.empty:
+            recs = recs[recs["weather"].isin([weather_filter, "any"])]
+
+        # Occasion soft filter — fall back if not enough matching items
+        if occasion_filter and not recs.empty:
+            filtered = recs[recs["style"] == occasion_filter]
+            if len(filtered) >= n:
+                recs = filtered
 
         return recs.head(n).reset_index(drop=True)
 
@@ -250,3 +277,137 @@ class ALSRetriever:
     def available_profiles(self) -> list[str]:
         """All virtual user profile keys available in the model."""
         return sorted(self._profile_to_uid.keys())
+
+    # ------------------------------------------------------------------
+    # v2: individual synthetic user recommendations (notebook 05)
+    # ------------------------------------------------------------------
+
+    def _load_v2(self) -> None:
+        """Lazy-load v2 model artifacts (individual synthetic users)."""
+        if self._v2_loaded:
+            return
+
+        for path in (self._v2_model_path, self._v2_encoders_path,
+                     self._v2_interactions_path, self._v2_items_path):
+            if not Path(path).exists():
+                raise FileNotFoundError(
+                    f"v2 artifact not found: {path}. Run notebook 05 first."
+                )
+
+        with open(self._v2_model_path, "rb") as f:
+            self._v2_model = pickle.load(f)
+
+        with open(self._v2_encoders_path, "rb") as f:
+            enc = pickle.load(f)
+        self._v2_user_enc = enc["user_enc"]
+        self._v2_item_enc = enc["item_enc"]
+
+        # Item metadata from items_clean.parquet (item_idx → row)
+        items = pd.read_parquet(self._v2_items_path)
+        items = items.reset_index(drop=True)
+        items["item_idx"] = items.index
+        self._v2_item_meta = items.set_index("item_idx")
+
+        # Rebuild BM25-weighted matrix from synthetic interactions
+        ints = pd.read_parquet(self._v2_interactions_path)
+        known_users = set(self._v2_user_enc.classes_)
+        known_items = set(self._v2_item_enc.classes_)
+        ints = ints[
+            ints["user_id"].isin(known_users) &
+            ints["item_idx"].isin(known_items)
+        ]
+        u_ids = self._v2_user_enc.transform(ints["user_id"])
+        i_ids = self._v2_item_enc.transform(ints["item_idx"])
+        N_U = len(self._v2_user_enc.classes_)
+        N_I = len(self._v2_item_enc.classes_)
+        data = np.ones(len(ints), dtype=np.float32)
+        matrix = csr_matrix((data, (u_ids, i_ids)), shape=(N_U, N_I))
+        self._v2_user_item_bm25 = bm25_weight(matrix, K1=100, B=0.8).tocsr()
+        self._v2_loaded = True
+
+    @property
+    def v2_available(self) -> bool:
+        """True if notebook 05 artifacts exist on disk."""
+        return (
+            Path(self._v2_model_path).exists() and
+            Path(self._v2_encoders_path).exists() and
+            Path(self._v2_interactions_path).exists()
+        )
+
+    def recommend_for_user(
+        self,
+        user_id: str,
+        n: int = 10,
+        product_type_filter: str | None = None,
+        weather_filter: str | None = None,
+        occasion_filter: str | None = None,
+    ) -> pd.DataFrame:
+        """
+        Recommend top-n items for a specific synthetic user (v2 model).
+
+        Args:
+            user_id: e.g. "Women_Casual_warm_u0003"
+            n: number of items to return
+            product_type_filter: "Top", "Bottom", "Shoe", "Accessory", "Outerwear"
+            weather_filter: "warm" or "cold" — hard filter; "any" items always pass
+            occasion_filter: e.g. "Casual" — soft filter with fallback
+
+        Returns DataFrame with columns: name, product_type, color, style, score
+        Falls back to recommend_for_profile() if v2 not available.
+        """
+        self._load_v2()
+
+        if user_id not in set(self._v2_user_enc.classes_):
+            # Graceful fallback — derive profile from user_id prefix
+            parts = user_id.rsplit("_u", 1)[0].split("_", 1)
+            gender   = parts[0] if len(parts) > 0 else "Women"
+            rest     = parts[1] if len(parts) > 1 else "Casual_warm"
+            chunks   = rest.rsplit("_", 1)
+            occasion = chunks[0] if len(chunks) > 1 else rest
+            weather  = chunks[1] if len(chunks) > 1 else "warm"
+            season   = "Winter" if weather == "cold" else "Summer"
+            return self.recommend_for_profile(
+                gender, occasion, season, n, product_type_filter,
+                weather_filter=weather_filter, occasion_filter=occasion_filter,
+            )
+
+        uid = int(np.where(self._v2_user_enc.classes_ == user_id)[0][0])
+        item_ids_rec, scores = self._v2_model.recommend(
+            uid,
+            self._v2_user_item_bm25[uid],
+            N=min(500, self._v2_user_item_bm25.shape[1]),
+            filter_already_liked_items=True,
+        )
+
+        rows = []
+        for iid, score in zip(item_ids_rec, scores):
+            orig_idx = int(self._v2_item_enc.classes_[iid])
+            if orig_idx in self._v2_item_meta.index:
+                r = self._v2_item_meta.loc[orig_idx]
+                rows.append({
+                    "name":         r.get("name", ""),
+                    "product_type": r.get("product_type", ""),
+                    "color":        r.get("color", ""),
+                    "style":        r.get("style", ""),
+                    "gender":       r.get("gender", ""),
+                    "weather":      r.get("weather", "any"),
+                    "score":        float(score),
+                    "item_idx":     orig_idx,
+                })
+
+        recs = pd.DataFrame(rows)
+
+        if product_type_filter and not recs.empty:
+            recs = recs[recs["product_type"] == product_type_filter]
+
+        # Weather hard filter — "any" items are season-neutral and always pass
+        if weather_filter and not recs.empty:
+            recs = recs[recs["weather"].isin([weather_filter, "any"])]
+
+        # Occasion soft filter — fall back if not enough matching items
+        if occasion_filter and not recs.empty:
+            filtered = recs[recs["style"] == occasion_filter]
+            if len(filtered) >= n:
+                recs = filtered
+
+        return recs.head(n).reset_index(drop=True)

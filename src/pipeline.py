@@ -89,6 +89,7 @@ class AtelierPipeline:
         Returns a dict mapping category name → DataFrame with columns:
             name, product_type, color, style, gender, score
         """
+        weather = "cold" if season in ("Winter", "Fall") else "warm"
         categories = ["Top", "Bottom", "Shoe", "Accessory"]
         feed: dict[str, pd.DataFrame] = {}
         for cat in categories:
@@ -98,10 +99,64 @@ class AtelierPipeline:
                 season=season,
                 n=n_per_category,
                 product_type_filter=cat,
+                weather_filter=weather,
+                occasion_filter=occasion,
             )
             if not df.empty:
                 feed[cat] = df
         return feed
+
+    # ------------------------------------------------------------------
+    # Home page — "For You" v2 (individual synthetic user, notebook 05)
+    # ------------------------------------------------------------------
+
+    def get_for_you_feed_v2(
+        self,
+        user_id: str,
+        n_per_category: int = 8,
+        weather: str | None = None,
+        occasion: str | None = None,
+    ) -> dict[str, pd.DataFrame]:
+        """
+        Individual user recommendations using the v2 ALS model.
+
+        Args:
+            user_id: e.g. "Women_Casual_warm_u0003"
+            n_per_category: items per clothing category
+            weather: "warm" or "cold" — filters out season-inappropriate items
+            occasion: e.g. "Casual" — soft-filters by style when enough items match
+
+        Returns dict mapping category → DataFrame.
+        Falls back to profile-based if v2 artifacts missing.
+        """
+        categories = ["Top", "Bottom", "Shoe", "Accessory"]
+        feed: dict[str, pd.DataFrame] = {}
+        for cat in categories:
+            df = self.als.recommend_for_user(
+                user_id=user_id,
+                n=n_per_category,
+                product_type_filter=cat,
+                weather_filter=weather,
+                occasion_filter=occasion,
+            )
+            if not df.empty:
+                feed[cat] = df
+        return feed
+
+    @staticmethod
+    def build_user_id(
+        gender: str, occasion: str, weather: str, user_num: int
+    ) -> str:
+        """
+        Construct a v2 user_id from sidebar selections.
+
+        Args:
+            gender:   "Men" or "Women"
+            occasion: "Casual", "Formal", etc.
+            weather:  "cold" or "warm"
+            user_num: integer 0–29 (assigned per session)
+        """
+        return f"{gender}_{occasion}_{weather}_u{user_num:04d}"
 
     # ------------------------------------------------------------------
     # Home page — "Trending" (TF-IDF content-based)
@@ -223,28 +278,31 @@ class AtelierPipeline:
     # AI Stylist chatbot
     # ------------------------------------------------------------------
 
-    def chat(self, user_input: str, state: dict) -> dict:
+    def chat(self, messages: list[dict]) -> dict:
         """
-        Update `state` from user input, then either ask a follow-up question
-        or generate a full outfit.
+        Drive the conversation using the full message history.
+
+        `messages`: list of {"role": "user"|"assistant", "content": str}
 
         Returns:
-            {"type": "question", "content": str}
+            {"type": "question", "content": str}   — LLM reply, keep chatting
           or
-            {"type": "outfit", "content": dict[category, item_dict]}
+            {"type": "outfit",   "content": dict}  — full outfit to render
         """
-        extracted = extract_state(user_input)
-        for k, v in extracted.items():
-            if v:
-                state[k] = v
+        from src.llm import chat_with_history, parse_ready_signal
 
-        missing = get_missing(state)
-        if missing:
-            from src.llm import ask_missing_info
-            return {"type": "question", "content": ask_missing_info(missing[0], state)}
+        reply = chat_with_history(messages)
 
-        outfit = self.generate_outfit(state)
-        return {"type": "outfit", "content": outfit}
+        # Strip the [READY ...] signal from the visible reply
+        import re
+        visible = re.sub(r"\[READY[^\]]*\]", "", reply).strip()
+
+        state = parse_ready_signal(reply)
+        if state:
+            outfit = self.generate_outfit(state)
+            return {"type": "outfit", "content": outfit, "reply": visible or None}
+
+        return {"type": "question", "content": visible}
 
     def generate_outfit(self, state: dict) -> dict:
         """
@@ -252,7 +310,7 @@ class AtelierPipeline:
 
         Returns a dict mapping category → {"name", "image", "color", "style"}.
         """
-        from src.llm import fetch_image_url, generate_outfit_selection, parse_llm_output
+        from src.llm import generate_outfit_selection, parse_llm_output
 
         context = build_context(state)
         candidates: dict[str, list[Document]] = self.faiss.retrieve_candidates(context)
@@ -278,14 +336,20 @@ class AtelierPipeline:
                     return d
             return docs[0]
 
+        from app.components.image_cache import get_image
+
+        gender = context.get("gender", "Women")
+
         outfit: dict = {}
         for cat in categories:
             item = _match(parsed.get(cat), candidates.get(cat, []))
             if item:
+                name  = item.metadata["name"]
+                color = item.metadata.get("color")
                 outfit[cat] = {
-                    "name":  item.metadata["name"],
-                    "image": fetch_image_url(item.metadata["name"]),
-                    "color": item.metadata.get("color"),
+                    "name":  name,
+                    "image": get_image(name, product_type=cat, color=color, gender=gender),
+                    "color": color,
                     "style": item.metadata.get("style"),
                 }
 
